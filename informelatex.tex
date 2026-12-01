@@ -1,0 +1,235 @@
+\documentclass[conference]{IEEEtran}
+\usepackage[utf8]{inputenc}
+\usepackage[spanish]{babel}
+\usepackage{amsmath, amssymb} % Ecuaciones del modelo formal
+\usepackage{graphicx}
+
+\begin{document}
+
+\title{Segundo Proyecto: Optimización\\
+\large ¿Dónde pongo mi concierto?}
+
+\author{
+\IEEEauthorblockN{Juan Camilo Gil Agudelo -- 2459531}
+\IEEEauthorblockN{Manuela Delgado Aguirre -- 2459640}
+\IEEEauthorblockN{Paula Jimena Bohórquez Bermúdez -- 2459409}
+\IEEEauthorblockA{\textit{Análisis y Diseño de Algoritmos II (750020C)} \\
+\textit{Profesor: Miguel Ángel Askar Rodríguez, Mg.} \\
+Universidad del Valle, Tuluá, Valle del Cauca \\
+7 de diciembre de 2026}
+}
+
+\maketitle
+
+\begin{abstract}
+Aquí va el resumen del proyecto (lo redacta la Persona B).
+\end{abstract}
+
+\begin{IEEEkeywords}
+optimización, programación entera, MiniZinc, distancia Manhattan, equidad
+\end{IEEEkeywords}
+
+
+\section{Introducción}
+
+El cantante Benito-Bad realizará un concierto en el Valle del Cauca y cada
+ciudad desea que el evento quede lo más cerca posible de ella. Para
+simplificar el problema, el departamento se representa como un cuadrado de
+$N \times N$ kilómetros, con la esquina inferior izquierda en el punto
+$(0,0)$, y cada ciudad se ubica en un punto de coordenadas enteras. La
+distancia entre dos puntos se mide con la distancia Manhattan, es decir, la
+suma de las diferencias en el eje $X$ y en el eje $Y$.
+
+La gobernación impone dos condiciones: el concierto no puede realizarse
+dentro de ninguna ciudad y su ubicación no debe favorecer a una ciudad más
+que a otra. Como en general no existe un punto que esté exactamente a la
+misma distancia de todas las ciudades, se busca el punto más equitativo
+posible, de modo que ninguna ciudad obtenga una ventaja sobre las demás y
+todos los habitantes del departamento tengan un acceso similar al evento.
+
+Se trata de un problema de optimización porque, entre todos los puntos
+válidos del mapa (aquellos que no coinciden con una ciudad), se busca el
+que minimiza una medida de inequidad: la diferencia entre la distancia a la
+ciudad más lejana y la distancia a la ciudad más cercana. Cuando varios
+puntos tienen la misma inequidad, se prefiere el que se encuentra más cerca
+de las ciudades en conjunto, es decir, el de menor suma de distancias.
+
+Para resolverlo se desarrolló una aplicación que recibe el tamaño del mapa
+y la ubicación de las ciudades, y genera automáticamente un modelo de
+programación entera en el lenguaje MiniZinc. Este modelo se ejecuta en
+MiniZinc para obtener la ubicación óptima del concierto. En las siguientes
+secciones se presentan el modelo formal del problema, su implementación,
+las pruebas realizadas, el análisis de sus resultados y las conclusiones.
+
+\section{Modelo formal}
+
+\subsection{Parámetros}
+Los datos que se conocen antes de resolver el problema son:
+\begin{itemize}
+  \item $N \in \mathbb{Z}^{+}$: tamaño del mapa, que representa al Valle
+  del Cauca como un cuadrado de $N \times N$ kilómetros.
+  \item $M \in \mathbb{Z}^{+}$: número de ciudades.
+  \item $C = \{1, \dots, M\}$: conjunto de ciudades.
+  \item $(x_i, y_i) \in \{0, \dots, N\}^2$, para $i \in C$: coordenadas de
+  la ciudad $i$.
+  \item $W = 2NM + 1$: multiplicador de prioridad, calculado a partir de
+  $N$ y $M$.
+\end{itemize}
+
+\subsection{Variables de decisión}
+El modelo decide la ubicación del concierto:
+\begin{itemize}
+  \item $x_1 \in \{0, \dots, N\}$: posición del concierto en el eje $X$.
+  \item $x_2 \in \{0, \dots, N\}$: posición del concierto en el eje $Y$.
+\end{itemize}
+Ambas variables son enteras y no negativas, de modo que el concierto
+siempre queda dentro del mapa.
+
+\subsection{Variables auxiliares}
+Para expresar el objetivo se introducen variables cuyo valor queda
+determinado por la ubicación del concierto:
+\begin{itemize}
+  \item $d_i$, para $i \in C$: distancia Manhattan de la ciudad $i$ al
+  concierto.
+  \item $d_{\max}$: distancia de la ciudad más lejana al concierto.
+  \item $d_{\min}$: distancia de la ciudad más cercana al concierto.
+\end{itemize}
+
+\subsection{Modelo}
+\begin{align}
+\text{minimizar}\quad & Z = W\,(d_{\max} - d_{\min}) + \sum_{i \in C} d_i \label{eq:obj}\\
+\text{sujeto a}\quad
+  & d_i = |x_1 - x_i| + |x_2 - y_i| && \forall i \in C \label{eq:dist}\\
+  & d_i \geq 1 && \forall i \in C \label{eq:noCiudad}\\
+  & d_{\max} \geq d_i && \forall i \in C \label{eq:dmax}\\
+  & d_{\min} \leq d_i && \forall i \in C \label{eq:dmin}\\
+  & x_1, x_2 \in \{0, 1, \dots, N\} \label{eq:dom}
+\end{align}
+
+La restricción \eqref{eq:dist} calcula la distancia Manhattan de cada
+ciudad al concierto. La restricción \eqref{eq:noCiudad} impide que el
+concierto quede dentro de una ciudad: como las coordenadas son enteras,
+$d_i = 0$ solo ocurre cuando el concierto coincide exactamente con la
+ciudad $i$. Las restricciones \eqref{eq:dmax} y \eqref{eq:dmin} definen la
+mayor y la menor distancia: como el objetivo minimiza
+$d_{\max} - d_{\min}$, el modelo lleva $d_{\max}$ hasta la mayor distancia
+real y $d_{\min}$ hasta la menor. Finalmente, \eqref{eq:dom} limita el
+concierto a puntos enteros del mapa.
+
+\subsection{Criterio de equidad}
+No es posible exigir que todas las ciudades queden exactamente a la misma
+distancia del concierto, ya que en la mayoría de los casos ese punto no
+existe y el problema no tendría solución. Por eso la equidad se mide y se
+minimiza mediante el factor de inequidad $d_{\max} - d_{\min}$: la
+diferencia entre la distancia de la ciudad más lejana y la de la más
+cercana. Si este valor es pequeño, la ciudad más cercana y la más lejana
+están a distancias similares, y como todas las demás se encuentran entre
+ambas, ninguna ciudad obtiene una ventaja importante sobre las otras.
+
+\subsection{Criterio de desempate}
+Minimizar únicamente la inequidad puede producir varios puntos empatados,
+algunos de ellos lejanos para todas las ciudades. Por esta razón, entre
+los puntos con la misma inequidad se escoge el de menor suma de distancias
+$\sum_{i \in C} d_i$, es decir, el que se encuentra más cerca de las
+ciudades en conjunto.
+
+\subsection{Multiplicador de prioridad $W$}
+Como el modelo admite una sola función objetivo, ambos criterios se
+combinan en \eqref{eq:obj}. Sin embargo, una simple suma no respeta la
+prioridad: un punto con inequidad grande y suma de distancias pequeña
+podría obtener un valor menor que otro con inequidad pequeña y suma mayor,
+y el modelo escogería el punto menos equitativo. El multiplicador $W$
+evita este caso. La distancia máxima entre una ciudad y cualquier punto
+del mapa es $2N$ (de una esquina a la opuesta), por lo que la suma de
+distancias nunca supera $2NM$. Al tomar $W = 2NM + 1$, una sola unidad de
+inequidad pesa más que cualquier suma de distancias posible. Así, el punto
+más equitativo siempre tiene menor valor objetivo, y la suma de distancias
+solo decide entre puntos con la misma inequidad.
+
+\subsection{Tipo de problema}
+El modelo corresponde a un problema de programación entera, ya que las
+variables de decisión solo toman valores enteros. La función objetivo y
+las restricciones son lineales, con excepción del valor absoluto de la
+distancia Manhattan, que MiniZinc maneja directamente. La distancia se
+define con igualdad y no con desigualdad: si se permitiera
+$d_i \geq |x_1 - x_i| + |x_2 - y_i|$, el modelo podría aumentar
+artificialmente la distancia de la ciudad más cercana para reducir la
+inequidad y obtener un resultado incorrecto.
+
+Por último, la región factible está formada por los puntos enteros del
+mapa que no coinciden con una ciudad. Como este conjunto es finito, si no
+está vacío siempre existe una solución óptima. Solo está vacío cuando las
+ciudades ocupan todos los $(N+1)^2$ puntos del mapa; en ese caso el modelo
+no tiene solución.
+
+
+\section{Implementación}
+
+\subsection{Generador del modelo MiniZinc}
+El generador es una clase que recibe dos datos: el tamaño $N$ del mapa y
+la lista de ciudades, donde cada ciudad se describe con una tripleta
+formada por su nombre y sus coordenadas $X$ e $Y$. El número de ciudades
+$M$ no se recibe, sino que se obtiene contando los elementos de la lista.
+Con esta información, la clase devuelve el código completo de un modelo
+MiniZinc, que la interfaz muestra para que el usuario lo copie y lo
+ejecute en MiniZinc, donde se obtiene la solución óptima. La aplicación
+no resuelve el problema: únicamente construye el modelo.
+
+El código generado se divide en dos partes:
+\begin{itemize}
+  \item \textbf{Parte variable (datos):} contiene el tamaño del mapa, el
+  número de ciudades, sus nombres y sus coordenadas. Es lo único que
+  cambia entre una entrada y otra, y la clase la construye en cada
+  ejecución.
+  \item \textbf{Parte fija (modelo):} contiene la declaración de los
+  parámetros, las variables de decisión y auxiliares, las restricciones,
+  la función objetivo y la forma de mostrar el resultado. Corresponde al
+  modelo formal de la Sección~II y es igual para cualquier entrada,
+  independientemente de dónde estén ubicadas las ciudades. El
+  multiplicador $W = 2NM + 1$ también forma parte de esta sección, ya que
+  MiniZinc lo calcula a partir de los datos.
+\end{itemize}
+
+Esta separación refleja la diferencia entre los parámetros de una
+instancia y la formulación general del problema. Además, facilita el
+mantenimiento, porque cualquier corrección del modelo se hace en un solo
+lugar y se aplica a todas las entradas, y permite verificar por separado
+que los datos se escriban correctamente y que el modelo funcione.
+
+Antes de generar el código, la clase valida la entrada:
+\begin{itemize}
+  \item El tamaño $N$ debe ser un entero mayor o igual a cero.
+  \item Debe existir al menos una ciudad.
+  \item Las coordenadas de cada ciudad deben ser enteras; por ejemplo, el
+  punto $(1,3)$ es válido, pero $(1.2,\,3.1)$ no lo es.
+  \item Cada ciudad debe estar dentro del mapa, es decir, sus dos
+  coordenadas deben estar entre $0$ y $N$.
+\end{itemize}
+Si alguna de estas condiciones no se cumple, la clase lanza un error que
+indica cuál es el problema y no se genera el código. Por otro lado, si las
+ciudades ocupan todos los puntos del mapa, la entrada es válida y el
+código se genera normalmente, pero MiniZinc informa que el problema no
+tiene solución, ya que no existe ningún punto disponible para el
+concierto.
+
+
+% Párrafo de conclusiones sobre el modelado (para integrar en la sección de Conclusiones)
+La principal dificultad del modelado fue definir qué debía optimizarse.
+La condición de no favorecer a ninguna ciudad no podía plantearse como
+una restricción, porque en la mayoría de los casos no existe un punto
+equidistante de todas las ciudades; por ello se transformó en un objetivo:
+minimizar la inequidad entre la ciudad más lejana y la más cercana.
+Asimismo, se comprobó que combinar varios criterios en una sola función
+objetivo exige establecer una prioridad explícita entre ellos. El
+multiplicador $W = 2NM + 1$ garantiza que un punto con menor inequidad
+sea preferido aunque su suma de distancias sea mayor, de modo que la
+cercanía solo actúe como criterio de desempate. Finalmente, el paso del
+modelo matemático al lenguaje MiniZinc evidenció que una misma
+formulación puede expresarse de formas distintas: elementos que en papel
+se definen mediante restricciones, como la mayor y la menor distancia, se
+expresan en MiniZinc con funciones propias del lenguaje, y fue necesario
+declarar explícitamente los tipos, dominios y la salida del modelo.
+
+
+\end{document}
+
