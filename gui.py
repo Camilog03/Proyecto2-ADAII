@@ -1,4 +1,6 @@
 import tkinter as tk
+import random
+from instancias import al_azar
 from tkinter import ttk
 
 from parser import leer_entrada        
@@ -14,6 +16,20 @@ class App:
         tk.Label(ventana, text="Entrada (N, luego M, luego una ciudad por línea):").pack(anchor="w")
         self.entrada = tk.Text(ventana, height=10, width=60)
         self.entrada.pack()
+
+        # Generador de ejemplo aleatorio
+        marco = tk.Frame(ventana)
+        marco.pack(pady=5)
+        tk.Label(marco, text="N:").pack(side="left")
+        self.campo_n = tk.Entry(marco, width=5)
+        self.campo_n.insert(0, "10")
+        self.campo_n.pack(side="left", padx=5)
+        tk.Label(marco, text="M:").pack(side="left")
+        self.campo_m = tk.Entry(marco, width=5)
+        self.campo_m.insert(0, "8")
+        self.campo_m.pack(side="left", padx=5)
+        tk.Button(marco, text="Generar ejemplo aleatorio",
+                  command=self.generar_ejemplo).pack(side="left", padx=5)
 
         # 2. Botón solucionar
         tk.Button(ventana, text="Solucionar", command=self.solucionar).pack(pady=5)
@@ -66,6 +82,20 @@ class App:
         self.ventana.clipboard_clear()
         self.ventana.clipboard_append(codigo)
         self.mensaje.config(text="Código copiado", fg="green")
+
+    def generar_ejemplo(self):
+        self.mensaje.config(text="", fg="red")
+        try:
+            N = int(self.campo_n.get())
+            M = int(self.campo_m.get())
+            if N < 0 or M < 1:
+                raise ValueError("N debe ser al menos 0 y M al menos 1.")
+            texto = al_azar(N, M, random.randint(1, 10000))
+        except ValueError as error:
+            self.mensaje.config(text=f"No se pudo generar: {error}")
+            return
+        self.entrada.delete("1.0", "end")
+        self.entrada.insert("1.0", texto)
 
 if __name__ == "__main__":
     ventana = tk.Tk()
