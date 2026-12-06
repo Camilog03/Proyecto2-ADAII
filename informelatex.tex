@@ -1,0 +1,763 @@
+\documentclass[conference]{IEEEtran}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[spanish]{babel}
+\usepackage{amsmath, amssymb} % Ecuaciones del modelo formal
+\usepackage{graphicx}
+\usepackage{url}          
+\usepackage{array}        
+\addto\captionsspanish{\renewcommand{\tablename}{Tabla}}
+
+\begin{document}
+
+\title{Segundo Proyecto: Optimización\\
+\large ¿Dónde pongo mi concierto?}
+
+\author{
+\IEEEauthorblockN{Juan Camilo Gil Agudelo -- 2459531}
+\IEEEauthorblockN{Manuela Delgado Aguirre -- 2459640}
+\IEEEauthorblockN{Paula Jimena Bohórquez Bermúdez -- 2459409}
+\IEEEauthorblockA{\textit{Análisis y Diseño de Algoritmos II (750020C)} \\
+\textit{Profesor: Miguel Ángel Askar Rodríguez, Mg.} \\
+Universidad del Valle, Tuluá, Valle del Cauca \\
+7 de diciembre de 2026}
+}
+
+\maketitle
+
+\begin{abstract}
+Este trabajo aborda la ubicación de un concierto en el Valle del Cauca,
+representado como un mapa cuadrado con ciudades en coordenadas enteras, de
+modo que el evento no se realice dentro de una ciudad ni favorezca a
+ninguna. El problema se formula como un problema de optimización entera que
+minimiza la inequidad, medida como la diferencia entre la distancia
+Manhattan a la ciudad más lejana y a la más cercana, y que usa la suma de
+distancias como criterio de desempate mediante un multiplicador de
+prioridad. Se desarrolló una aplicación en Python con interfaz gráfica que
+lee y valida la entrada, y genera automáticamente el modelo en MiniZinc,
+donde se obtiene la ubicación óptima del concierto. La aplicación se evaluó
+con un conjunto de casos de prueba válidos e inválidos que incluyen
+ciudades dispersas, agrupadas, alineadas y en esquinas, empates, entradas
+sin solución y errores de formato.
+\end{abstract}
+
+
+\begin{IEEEkeywords}
+optimización, programación entera, MiniZinc, distancia Manhattan, equidad
+\end{IEEEkeywords}
+
+
+\section{Introducción}
+
+El cantante Benito-Bad realizará un concierto en el Valle del Cauca y cada
+ciudad desea que el evento quede lo más cerca posible de ella. Para
+simplificar el problema, el departamento se representa como un cuadrado de
+$N \times N$ kilómetros, con la esquina inferior izquierda en el punto
+$(0,0)$, y cada ciudad se ubica en un punto de coordenadas enteras. La
+distancia entre dos puntos se mide con la distancia Manhattan, es decir, la
+suma de las diferencias en el eje $X$ y en el eje $Y$.
+
+La gobernación impone dos condiciones: el concierto no puede realizarse
+dentro de ninguna ciudad y su ubicación no debe favorecer a una ciudad más
+que a otra. Como en general no existe un punto que esté exactamente a la
+misma distancia de todas las ciudades, se busca el punto más equitativo
+posible, de modo que ninguna ciudad obtenga una ventaja sobre las demás y
+todos los habitantes del departamento tengan un acceso similar al evento.
+
+Se trata de un problema de optimización porque, entre todos los puntos
+válidos del mapa (aquellos que no coinciden con una ciudad), se busca el
+que minimiza una medida de inequidad: la diferencia entre la distancia a la
+ciudad más lejana y la distancia a la ciudad más cercana. Cuando varios
+puntos tienen la misma inequidad, se prefiere el que se encuentra más cerca
+de las ciudades en conjunto, es decir, el de menor suma de distancias.
+
+Para resolverlo se desarrolló una aplicación que recibe el tamaño del mapa
+y la ubicación de las ciudades, y genera automáticamente un modelo de
+programación entera en el lenguaje MiniZinc. Este modelo se ejecuta en
+MiniZinc para obtener la ubicación óptima del concierto. En las siguientes
+secciones se presentan el modelo formal del problema, su implementación,
+las pruebas realizadas, el análisis de sus resultados y las conclusiones.
+
+\section{Modelo formal}
+
+\subsection{Parámetros}
+Los datos que se conocen antes de resolver el problema son:
+\begin{itemize}
+  \item $N \in \mathbb{Z}_{\geq 0}$: tamaño del mapa, que representa al Valle
+  del Cauca como un cuadrado de $N \times N$ kilómetros.
+  \item $M \in \mathbb{Z}^{+}$: número de ciudades.
+  \item $C = \{1, \dots, M\}$: conjunto de ciudades.
+  \item $(x_i, y_i) \in \{0, \dots, N\}^2$, para $i \in C$: coordenadas de
+  la ciudad $i$.
+  \item $W = 2NM + 1$: multiplicador de prioridad, calculado a partir de
+  $N$ y $M$.
+\end{itemize}
+
+\subsection{Variables de decisión}
+El modelo decide la ubicación del concierto:
+\begin{itemize}
+  \item $x_1 \in \{0, \dots, N\}$: posición del concierto en el eje $X$.
+  \item $x_2 \in \{0, \dots, N\}$: posición del concierto en el eje $Y$.
+\end{itemize}
+Ambas variables son enteras y no negativas, de modo que el concierto
+siempre queda dentro del mapa.
+
+\subsection{Variables auxiliares}
+Para expresar el objetivo se introducen variables cuyo valor queda
+determinado por la ubicación del concierto:
+\begin{itemize}
+  \item $d_i$, para $i \in C$: distancia Manhattan de la ciudad $i$ al
+  concierto.
+  \item $d_{\max}$: distancia de la ciudad más lejana al concierto.
+  \item $d_{\min}$: distancia de la ciudad más cercana al concierto.
+\end{itemize}
+
+\subsection{Modelo}
+\begin{align}
+\text{minimizar}\quad & Z = W\,(d_{\max} - d_{\min}) + \sum_{i \in C} d_i \label{eq:obj}\\
+\text{sujeto a}\quad
+  & d_i = |x_1 - x_i| + |x_2 - y_i| && \forall i \in C \label{eq:dist}\\
+  & d_i \geq 1 && \forall i \in C \label{eq:noCiudad}\\
+  & d_{\max} \geq d_i && \forall i \in C \label{eq:dmax}\\
+  & d_{\min} \leq d_i && \forall i \in C \label{eq:dmin}\\
+  & x_1, x_2 \in \{0, 1, \dots, N\} \label{eq:dom}
+\end{align}
+
+La restricción \eqref{eq:dist} calcula la distancia Manhattan de cada
+ciudad al concierto. La restricción \eqref{eq:noCiudad} impide que el
+concierto quede dentro de una ciudad: como las coordenadas son enteras,
+$d_i = 0$ solo ocurre cuando el concierto coincide exactamente con la
+ciudad $i$. Las restricciones \eqref{eq:dmax} y \eqref{eq:dmin} definen la
+mayor y la menor distancia: como el objetivo minimiza
+$d_{\max} - d_{\min}$, el modelo lleva $d_{\max}$ hasta la mayor distancia
+real y $d_{\min}$ hasta la menor. Finalmente, \eqref{eq:dom} limita el
+concierto a puntos enteros del mapa.
+
+\subsection{Criterio de equidad}
+No es posible exigir que todas las ciudades queden exactamente a la misma
+distancia del concierto, ya que en la mayoría de los casos ese punto no
+existe y el problema no tendría solución. Por eso la equidad se mide y se
+minimiza mediante el factor de inequidad $d_{\max} - d_{\min}$: la
+diferencia entre la distancia de la ciudad más lejana y la de la más
+cercana. Si este valor es pequeño, la ciudad más cercana y la más lejana
+están a distancias similares, y como todas las demás se encuentran entre
+ambas, ninguna ciudad obtiene una ventaja importante sobre las otras.
+
+\subsection{Criterio de desempate}
+Minimizar únicamente la inequidad puede producir varios puntos empatados,
+algunos de ellos lejanos para todas las ciudades. Por esta razón, entre
+los puntos con la misma inequidad se escoge el de menor suma de distancias
+$\sum_{i \in C} d_i$, es decir, el que se encuentra más cerca de las
+ciudades en conjunto.
+
+\subsection{Multiplicador de prioridad $W$}
+Como el modelo admite una sola función objetivo, ambos criterios se
+combinan en \eqref{eq:obj}. Sin embargo, una simple suma no respeta la
+prioridad: un punto con inequidad grande y suma de distancias pequeña
+podría obtener un valor menor que otro con inequidad pequeña y suma mayor,
+y el modelo escogería el punto menos equitativo. El multiplicador $W$
+evita este caso. La distancia máxima entre una ciudad y cualquier punto
+del mapa es $2N$ (de una esquina a la opuesta), por lo que la suma de
+distancias nunca supera $2NM$. Al tomar $W = 2NM + 1$, una sola unidad de
+inequidad pesa más que cualquier suma de distancias posible. Así, el punto
+más equitativo siempre tiene menor valor objetivo, y la suma de distancias
+solo decide entre puntos con la misma inequidad.
+
+\subsection{Tipo de problema}
+El modelo corresponde a un problema de programación entera, ya que las
+variables de decisión solo toman valores enteros. La función objetivo y
+las restricciones son lineales, con excepción del valor absoluto de la
+distancia Manhattan, que MiniZinc maneja directamente. La distancia se
+define con igualdad y no con desigualdad: si se permitiera
+$d_i \geq |x_1 - x_i| + |x_2 - y_i|$, el modelo podría aumentar
+artificialmente la distancia de la ciudad más cercana para reducir la
+inequidad y obtener un resultado incorrecto.
+
+Por último, la región factible está formada por los puntos enteros del
+mapa que no coinciden con una ciudad. Como este conjunto es finito, si no
+está vacío siempre existe una solución óptima. Solo está vacío cuando las
+ciudades ocupan todos los $(N+1)^2$ puntos del mapa; en ese caso el modelo
+no tiene solución.
+
+
+\section{Implementación}
+
+\subsection{Generador del modelo MiniZinc}
+El generador es una clase que recibe dos datos: el tamaño $N$ del mapa y
+la lista de ciudades, donde cada ciudad se describe con una tripleta
+formada por su nombre y sus coordenadas $X$ e $Y$. El número de ciudades
+$M$ no se recibe, sino que se obtiene contando los elementos de la lista.
+Con esta información, la clase devuelve el código completo de un modelo
+MiniZinc, que la interfaz muestra para que el usuario lo copie y lo
+ejecute en MiniZinc, donde se obtiene la solución óptima. La aplicación
+no resuelve el problema: únicamente construye el modelo.
+
+El código generado se divide en dos partes:
+\begin{itemize}
+  \item \textbf{Parte variable (datos):} contiene el tamaño del mapa, el
+  número de ciudades, sus nombres y sus coordenadas. Es lo único que
+  cambia entre una entrada y otra, y la clase la construye en cada
+  ejecución.
+  \item \textbf{Parte fija (modelo):} contiene la declaración de los
+  parámetros, las variables de decisión y auxiliares, las restricciones,
+  la función objetivo y la forma de mostrar el resultado. Corresponde al
+  modelo formal de la Sección~II y es igual para cualquier entrada,
+  independientemente de dónde estén ubicadas las ciudades. El
+  multiplicador $W = 2NM + 1$ también forma parte de esta sección, ya que
+  MiniZinc lo calcula a partir de los datos.
+\end{itemize}
+
+Esta separación refleja la diferencia entre los parámetros de una
+instancia y la formulación general del problema. Además, facilita el
+mantenimiento, porque cualquier corrección del modelo se hace en un solo
+lugar y se aplica a todas las entradas, y permite verificar por separado
+que los datos se escriban correctamente y que el modelo funcione.
+
+Antes de generar el código, la clase valida la entrada:
+\begin{itemize}
+  \item El tamaño $N$ debe ser un entero mayor o igual a cero.
+  \item Debe existir al menos una ciudad.
+  \item Las coordenadas de cada ciudad deben ser enteras; por ejemplo, el
+  punto $(1,3)$ es válido, pero $(1.2,\,3.1)$ no lo es.
+  \item Cada ciudad debe estar dentro del mapa, es decir, sus dos
+  coordenadas deben estar entre $0$ y $N$.
+\end{itemize}
+Si alguna de estas condiciones no se cumple, la clase lanza un error que
+indica cuál es el problema y no se genera el código. Por otro lado, si las
+ciudades ocupan todos los puntos del mapa, la entrada es válida y el
+código se genera normalmente, pero MiniZinc informa que el problema no
+tiene solución, ya que no existe ningún punto disponible para el
+concierto.
+
+\subsection{Lectura y validación de la entrada}
+La entrada se escribe como texto plano con un dato por línea. La primera
+línea contiene el tamaño $N$ del mapa, la segunda el número de ciudades $M$
+y las $M$ líneas siguientes describen cada ciudad con tres datos separados
+por espacios: el nombre, la coordenada $X$ y la coordenada $Y$. Un lector
+(\textit{parser}) convierte este texto en los datos que recibe el
+generador: el valor de $N$ y una lista de tripletas (nombre, $x$, $y$). Este
+formato es el acordado entre el lector y el generador, y el mapa se
+considera formado por los enteros de $0$ a $N$ en cada eje.
+
+Antes de entregar los datos, el lector verifica las siguientes condiciones:
+\begin{itemize}
+  \item $N$ debe ser un entero no negativo.
+  \item $M$ debe ser un entero mayor o igual a uno.
+  \item La cantidad de líneas de ciudades debe coincidir con $M$.
+  \item Cada línea de ciudad debe tener exactamente tres datos.
+  \item Las coordenadas $x$ e $y$ deben ser enteras y estar entre $0$ y $N$.
+  \item Los nombres no pueden repetirse.
+  \item Los nombres no pueden contener comillas ni barras invertidas,
+  porque el nombre se escribe entre comillas en el código MiniZinc y estos
+  caracteres harían que el modelo generado fuera inválido.
+\end{itemize}
+Cuando alguna condición falla, el lector detiene la lectura y lanza un
+error cuyo mensaje indica el número de línea y la causa, de modo que el
+usuario sepa qué corregir. El lector solo revisa el formato de la entrada:
+no comprueba si el problema tiene solución. Por eso una entrada con
+formato correcto cuyas ciudades ocupan todos los puntos del mapa es aceptada
+y es MiniZinc quien informa que no hay solución. Tampoco se rechazan dos
+ciudades con nombres distintos y las mismas coordenadas.
+
+\begin{table*}[!t]
+\centering
+\caption{Casos de prueba válidos}
+\label{tab:validos}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{|p{2.0cm}|c|c|p{2.2cm}|p{5.2cm}|p{5.2cm}|}
+\hline
+\textbf{Nombre} & \textbf{$N$} & \textbf{$M$} & \textbf{Tipo de entrada} &
+\textbf{Qué se quiere verificar} & \textbf{Entrada concreta} \\
+\hline
+Caso base & 12 & 5 & Ciudades dispersas &
+Caso general. El óptimo obtenido en MiniZinc es el punto $(5,1)$, con
+inequidad 2. &
+\texttt{12 / 5 / Palmira 2 3 / Cali 10 2 / Buga 11 0 / Tulua 0 3 / RioFrio 1 2} \\
+\hline
+Esquinas & 12 & 2 & Esquinas opuestas &
+Que el concierto quede a la misma distancia de ambas ciudades (inequidad 0).
+Hay empates: todos los puntos con $x_1 + x_2 = 12$. &
+\texttt{12 / 2 / A 0 0 / B 12 12} \\
+\hline
+Una ciudad & 12 & 1 & Ciudad única &
+Con una sola ciudad la inequidad es 0 y el concierto queda a distancia 1
+de ella (por ejemplo, en $(6,5)$, con valor objetivo 1). Hay varios
+puntos empatados: los cuatro vecinos directos de la ciudad. &
+\texttt{12 / 1 / A 6 6} \\
+\hline
+Alineadas & 12 & 3 & Ciudades alineadas &
+Comportamiento del modelo cuando todas las ciudades están en una misma
+fila. El óptimo obtenido en MiniZinc es $(5,6)$, con inequidad 4: la
+ciudad central queda a 1 km y las de los extremos a 3 y 5 km. Por
+simetría, $(7,6)$ también es óptimo. &
+\texttt{12 / 3 / A 2 6 / B 6 6 / C 10 6} \\
+\hline
+Agrupadas & 12 & 4 & Ciudades agrupadas &
+Ciudades juntas en el centro del mapa. El óptimo obtenido en MiniZinc es
+$(6,7)$, con inequidad 2: el concierto queda fuera de las ciudades, a 1 km
+de la más cercana. Hay otros puntos empatados, como $(7,6)$. &
+\texttt{12 / 4 / A 5 5 / B 5 6 / C 6 5 / D 6 6} \\
+\hline
+Sin solución & 0 & 1 & Sin solución &
+El lector acepta la entrada, pero el único punto del mapa, $(0,0)$, es la
+ciudad. MiniZinc informa que el modelo no tiene solución
+(\texttt{UNSATISFIABLE}). &
+\texttt{0 / 1 / A 0 0} \\
+\hline
+Cuadrícula llena & 1 & 4 & Sin solución &
+Las cuatro posiciones del mapa están ocupadas por ciudades. MiniZinc
+informa que el modelo no tiene solución (\texttt{UNSATISFIABLE}). &
+\texttt{1 / 4 / A 0 0 / B 0 1 / C 1 0 / D 1 1} \\
+\hline
+\end{tabular}
+\end{table*}
+
+\begin{table*}[!t]
+\centering
+\caption{Casos de prueba inválidos}
+\label{tab:invalidos}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{|p{3.7cm}|c|c|p{4.8cm}|p{5.4cm}|}
+\hline
+\textbf{Nombre} & \textbf{$N$} & \textbf{$M$} &
+\textbf{Entrada concreta} & \textbf{Mensaje de error esperado} \\
+\hline
+$M$ no coincide & 12 & 5 &
+\texttt{12 / 5 / Palmira 2 3} &
+Se esperaban 5 ciudades pero hay 1. \\
+\hline
+Coordenada no entera & 12 & 1 &
+\texttt{12 / 1 / Palmira 2.5 3} &
+Línea 3: $x$ debe ser un entero. \\
+\hline
+Coordenada fuera de rango & 12 & 1 &
+\texttt{12 / 1 / Palmira 13 3} &
+Línea 3: $x$ debe estar entre 0 y 12. \\
+\hline
+Línea mal formada & 12 & 1 &
+\texttt{12 / 1 / Palmira 2} &
+Línea 3: se esperaban 3 datos (nombre $x$ $y$). \\
+\hline
+Nombre repetido & 12 & 2 &
+\texttt{12 / 2 / Cali 1 1 / Cali 2 2} &
+Línea 4: el nombre de la ciudad `Cali' ya ha sido usado. \\
+\hline
+Nombre con comillas & 12 & 1 &
+\texttt{12 / 1 / \textquotedbl{}Cali\textquotedbl{} 1 1} &
+Línea 3: el nombre no puede tener comillas ni barras invertidas. \\
+\hline
+Nombre con barra invertida & 12 & 1 &
+\texttt{12 / 1 / Cali\textbackslash{} 1 1} &
+Línea 3: el nombre no puede tener comillas ni barras invertidas. \\
+\hline
+\end{tabular}
+\end{table*}
+
+
+\subsection{Interfaz gráfica}
+La interfaz se construyó con la biblioteca \textit{tkinter} de Python
+\cite{tkinter} y se muestra en la Figura~\ref{fig:gui}. Contiene los
+siguientes elementos:
+\begin{itemize}
+  \item Un área de texto donde el usuario escribe o pega la entrada.
+  \item Dos campos numéricos ($N$ y $M$) y un botón \textit{Generar
+  ejemplo aleatorio}, que escribe en el área de texto una entrada con $M$
+  ciudades, de nombres $C1, \dots, CM$, ubicadas al azar en puntos
+  distintos del mapa. Si $M$ es mayor que el número de puntos del mapa,
+  $(N+1)^2$, la interfaz muestra un mensaje de error.
+  \item Un botón \textit{Solucionar}.
+  \item Una línea de mensajes donde se muestran los errores en color rojo
+  y la confirmación de copiado en color verde.
+  \item Una tabla con las ciudades leídas (nombre, $x$ e $y$).
+  \item Un campo de texto con el código MiniZinc generado.
+  \item Un botón \textit{Copiar código}, que envía el código al
+  portapapeles para pegarlo en MiniZinc.
+\end{itemize}
+Al pulsar \textit{Solucionar}, la interfaz limpia el mensaje, la tabla y el
+código anteriores, lee el texto de entrada y se lo entrega al lector. Si
+este detecta un error, la interfaz muestra el mensaje y no llena la tabla ni
+el código. Si la entrada es correcta, llena la tabla con las ciudades leídas
+y muestra el código que produce el generador. La interfaz no ejecuta
+MiniZinc: su función es preparar el modelo para que el usuario lo resuelva
+en esa herramienta.
+
+El botón \textit{Copiar código} solo funciona después de resolver una
+entrada: si el campo de código está vacío, la interfaz muestra un aviso
+pidiendo pulsar primero \textit{Solucionar}. Por su parte, el botón
+\textit{Generar ejemplo aleatorio} solo llena el área de texto; la entrada
+generada pasa después por el mismo lector y las mismas validaciones que
+cualquier entrada escrita a mano.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{gui.png}
+  \caption{Interfaz gráfica con la entrada del caso base, la tabla de
+  ciudades leídas y el código MiniZinc generado.}
+  \label{fig:gui}
+\end{figure}
+
+\subsection{Generador de instancias de prueba}
+\label{sec:instancias}
+Para evaluar el modelo se desarrolló un generador de instancias, distinto del generador del modelo MiniZinc, que produce entradas válidas y reproducibles, con el mismo formato de texto que recibe la aplicación: la primera línea es $N$, la segunda es $M$ y cada una de las $M$ líneas siguientes contiene el nombre de una ciudad y sus coordenadas $x$ e $y$.
+
+El análisis observa el comportamiento según el tamaño y la naturaleza de la entrada. Escribir los casos a mano limita la cantidad y el tamaño de las pruebas, y las entradas aleatorias casi nunca producen configuraciones particulares, como todas las ciudades alineadas o agrupadas en una esquina. El generador resuelve ambos problemas: controla el tamaño con los parámetros $N$ y $M$, y la disposición de las ciudades con la función que se elija.
+
+Todas las funciones del generador siguen el mismo esquema:
+\begin{enumerate}
+  \item Se define el conjunto de posiciones permitidas, que depende de la disposición deseada.
+  \item Se escogen $M$ posiciones distintas de ese conjunto, usando un generador pseudoaleatorio inicializado con una semilla.
+  \item Se asigna a cada posición un nombre consecutivo ($C1, C2, \dots, CM$) y se arma el texto de entrada.
+\end{enumerate}
+
+Este esquema garantiza que las coordenadas sean enteras y estén dentro del Valle, que no haya dos ciudades en la misma posición y que los nombres no se repitan. Antes de escoger, cada función comprueba que las $M$ ciudades quepan en el conjunto de posiciones permitidas; si no caben, lanza un error con un mensaje explícito. La Tabla~\ref{tab:disp} resume las disposiciones implementadas.
+
+\begin{table}[!t]
+\centering
+\caption{Disposiciones de ciudades que genera el programa}
+\label{tab:disp}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{|p{2.0cm}|p{4.2cm}|p{1.6cm}|}
+\hline
+\textbf{Disposición} & \textbf{Posiciones permitidas} & \textbf{Máximo de ciudades} \\
+\hline
+Al azar & Las $(N+1)^2$ intersecciones del Valle & $(N+1)^2$ \\
+\hline
+Agrupadas en una esquina & Cuadrado de lado $L$ pegado a la esquina $(0,0)$ & $L^2$ \\
+\hline
+En una fila & Las $N+1$ posiciones de una sola fila, a media altura del Valle & $N+1$ \\
+\hline
+Dos grupos & Dos cuadrados de lado $L$ en esquinas opuestas, $(0,0)$ y $(N,N)$, sin tocarse & $2L^2$ \\
+\hline
+Grupo y ciudad lejana & Cuadrado de lado $L$ en $(0,0)$ para $M-1$ ciudades, más una ciudad fija en $(N,N)$ & $L^2 + 1$ \\
+\hline
+\end{tabular}
+\end{table}
+
+La semilla hace que el proceso sea reproducible: con los mismos valores de $N$, $M$, disposición y semilla se obtiene siempre exactamente la misma entrada. Esto permite repetir un experimento, volver a una instancia concreta del informe y construir varias instancias distintas de una misma configuración, que en las pruebas fueron tres, con las semillas 1, 2 y 3.
+
+Con estas funciones se armó un banco de 55 instancias:
+\begin{itemize}
+  \item \textit{Serie de $M$} (18 instancias): $N = 20$ fijo y ciudades al azar, con $M = 5, 10, 20, 40, 80$ y $160$.
+  \item \textit{Serie de $N$} (18 instancias): $M = 10$ fijo y ciudades al azar, con $N = 10, 20, 50, 100, 200$ y $500$.
+  \item \textit{Serie de naturaleza} (12 instancias): $N = 20$, $M = 20$ y $L = 5$ fijos, variando la disposición entre agrupadas, en fila, dos grupos y grupo con ciudad lejana. La disposición al azar de esa configuración ya forma parte de la serie de $M$.
+  \item \textit{Casos especiales} (7 instancias): una sola ciudad en el centro y en una esquina, dos ciudades en esquinas opuestas, cuadrícula completamente llena, cuadrícula con una sola posición libre, $N = 0$ y el ejemplo del enunciado.
+\end{itemize}
+
+\section{Descripción de las pruebas}
+Para evaluar la aplicación se diseñaron catorce casos de prueba, divididos
+en dos grupos. El primero reúne siete entradas válidas (Tabla~\ref{tab:validos}),
+que se llevan a MiniZinc \cite{minizinc} para obtener la ubicación del
+concierto y que cubren distintas disposiciones de las ciudades: dispersas,
+en esquinas, agrupadas, alineadas, una sola ciudad y dos entradas sin
+solución. El segundo grupo reúne siete entradas inválidas
+(Tabla~\ref{tab:invalidos}), que se usan para comprobar que el lector de la
+entrada detecta cada error y muestra el mensaje esperado. En las tablas, el
+símbolo ``/'' representa un salto de línea de la entrada.
+
+\section{Ejecución y registro de las pruebas}
+Además de los casos de la sección anterior, se evaluó el comportamiento del modelo 
+con el banco de instancias de la Sección~\ref{sec:instancias}. Las 55 instancias se 
+ejecutaron de forma automática con dos solvers, Gecode y Chuffed, para un total de 
+110 ejecuciones. Ninguna alcanzó el límite de tiempo de 60 s: la ejecución más lenta 
+tardó 1,26 s en total.
+
+Las pruebas se hicieron con: Gecode 6.6.0 y Chuffed 0.14.0. Ambos son solvers de 
+programación con restricciones, pero Gecode explora el espacio de búsqueda de forma 
+clásica y Chuffed aprende de los conflictos que encuentra, lo que permite compararlos.
+
+Un programa auxiliar recorre el banco de instancias y, para cada una, repite estos pasos:
+\begin{enumerate}
+  \item Lee la entrada de texto con el mismo analizador sintáctico de la aplicación.
+  \item Genera el código MiniZinc con el generador de la aplicación, de modo que las pruebas ejercitan exactamente el modelo que se entrega.
+  \item Ejecuta MiniZinc con cada solver, con límite de 60 s y las estadísticas activadas.
+  \item Extrae del texto de salida la última solución impresa, que es la mejor encontrada, y las estadísticas del solver.
+  \item Registra una fila por ejecución en un archivo de resultados.
+\end{enumerate}
+
+El estado de cada ejecución se determina por las marcas que imprime MiniZinc: \textit{óptimo} si el solver demostró que la última solución es la mejor, \textit{sin solución} si demostró que no existe ningún punto válido y \textit{no probado} si encontró una solución pero se agotó el tiempo antes de demostrar que era óptima. Esta última categoría no apareció en ninguna prueba. La Tabla~\ref{tab:cols} describe lo que se registró.
+
+\begin{table}[!t]
+\centering
+\caption{Datos registrados en cada ejecución}
+\label{tab:cols}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{|p{2.2cm}|p{5.7cm}|}
+\hline
+\textbf{Columna} & \textbf{Qué mide} \\
+\hline
+estado & Óptimo, sin solución o no probado \\
+\hline
+$x$, $y$ & Posición del concierto en la mejor solución \\
+\hline
+inequidad & Distancia de la ciudad más lejana menos la de la más cercana \\
+\hline
+suma & Suma de las distancias Manhattan a todas las ciudades \\
+\hline
+objetivo & Valor de la función objetivo (inequidad con prioridad, luego la suma) \\
+\hline
+\texttt{tiempo\_total\_s} & Segundos desde que arranca MiniZinc hasta que termina, incluida la preparación \\
+\hline
+\texttt{flatTime\_s} & Segundos que MiniZinc tarda en convertir el modelo y los datos al formato del solver \\
+\hline
+\texttt{solveTime\_s} & Segundos que el solver tarda en buscar y demostrar la solución \\
+\hline
+\texttt{nodes} & Decisiones que el solver exploró durante la búsqueda \\
+\hline
+\texttt{failures} & Nodos en los que el solver llegó a un callejón sin salida y tuvo que retroceder \\
+\hline
+\end{tabular}
+\end{table}
+
+Se separan el tiempo de preparación y el de búsqueda porque no miden lo mismo. Los nodos y los fallos miden el esfuerzo de la búsqueda y por eso ayudan a explicar los tiempos.
+
+\textit{Resultado general:} de las 110 ejecuciones, 106 terminaron con óptimo demostrado y 4 con sin solución. Estas últimas corresponden a los dos casos sin punto válido, la cuadrícula completamente llena y $N = 0$, con cada solver.
+
+\section{Análisis de resultados}
+El modelo resolvió hasta el óptimo todas las instancias que tienen solución. El tiempo de resolución crece casi en proporción a $M$ y más que proporcionalmente con $N$, y la disposición de las ciudades influye sobre todo en dónde queda el concierto.
+
+\subsection{Efecto del número de ciudades}
+Con $N = 20$ y ciudades al azar, el tiempo de resolución se multiplica por unas 27 al pasar de $M = 5$ a $M = 160$, es decir, con 32 veces más ciudades: de 0,6 a 16,2 ms con Gecode y de 6,3 a 172,7 ms con Chuffed (Tabla~\ref{tab:serieM}). El crecimiento es casi proporcional a $M$.
+
+\begin{table}[!t]
+\centering
+\caption{Serie de $M$ ($N = 20$, ciudades al azar). Promedio de tres semillas; los tiempos son de resolución}
+\label{tab:serieM}
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{|r|r|r|r|r|r|r|}
+\hline
+\textbf{$M$} & \shortstack[r]{\textbf{Gecode}\\\textbf{(ms)}} & \shortstack[r]{\textbf{Chuffed}\\\textbf{(ms)}} & \shortstack[r]{\textbf{Nodos}\\\textbf{Gecode}} & \shortstack[r]{\textbf{Nodos}\\\textbf{Chuffed}} & \shortstack[r]{\textbf{Inequi-}\\\textbf{dad}} & \textbf{Suma} \\
+\hline
+5 & 0,6 & 6,3 & 159 & 420 & 2,3 & 59,0 \\
+\hline
+10 & 2,7 & 6,0 & 582 & 317 & 6,7 & 111,0 \\
+\hline
+20 & 3,5 & 18,7 & 568 & 787 & 12,0 & 217,7 \\
+\hline
+40 & 7,5 & 37,3 & 1.032 & 779 & 16,7 & 415,3 \\
+\hline
+80 & 15,4 & 99,7 & 1.042 & 1.214 & 18,0 & 796,3 \\
+\hline
+160 & 16,2 & 172,7 & 926 & 941 & 18,7 & 1.628,3 \\
+\hline
+\end{tabular}
+\end{table}
+
+El tiempo total medio de una ejecución fue de 0,30 s, de los cuales unos 0,17 s corresponden a preparar el modelo, y esa parte no muestra una tendencia con $M$. Con tamaños tan pequeños, preparar el modelo pesa más que resolverlo.
+
+La inequidad crece con $M$ y se satura: 2,3; 6,7; 12,0; 16,7; 18,0 y 18,7. Con pocas ciudades el solver encuentra un punto casi equidistante, pero con muchas ciudades repartidas por todo el Valle siempre hay una muy cerca y otra muy lejos.
+
+\subsection{Efecto del tamaño del Valle}
+Con $M = 10$ y ciudades al azar, el tiempo de resolución pasa de 1,7 ms ($N = 10$) a 495,1 ms ($N = 500$) con Gecode, unas 290 veces más al multiplicar $N$ por 50, y de 3,3 a 450,0 ms con Chuffed, unas 136 veces más (Tabla~\ref{tab:serieN}).
+
+\begin{table}[!t]
+\centering
+\caption{Serie de $N$ ($M = 10$, ciudades al azar). Promedio de tres semillas; los tiempos son de resolución}
+\label{tab:serieN}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{|r|r|r|r|r|r|}
+\hline
+\textbf{$N$} & \shortstack[r]{\textbf{Gecode}\\\textbf{(ms)}} & \shortstack[r]{\textbf{Chuffed}\\\textbf{(ms)}} & \shortstack[r]{\textbf{Nodos}\\\textbf{Gecode}} & \shortstack[r]{\textbf{Nodos}\\\textbf{Chuffed}} & \shortstack[r]{\textbf{Inequi-}\\\textbf{dad}} \\
+\hline
+10 & 1,7 & 3,3 & 260 & 163 & 5,3 \\
+\hline
+20 & 2,0 & 5,3 & 582 & 317 & 6,7 \\
+\hline
+50 & 13,0 & 23,0 & 2.801 & 1.145 & 20,3 \\
+\hline
+100 & 6,8 & 70,7 & 1.834 & 3.177 & 46,0 \\
+\hline
+200 & 71,7 & 179,0 & 26.482 & 3.915 & 95,7 \\
+\hline
+500 & 495,1 & 450,0 & 130.296 & 7.954 & 231,7 \\
+\hline
+\end{tabular}
+\end{table}
+
+La diferencia entre solvers aparece en los nodos. Con $N = 500$, Gecode explora unos 130.000 nodos y Chuffed unos 8.000, es decir, 16 veces menos, pero los tiempos son parecidos (495 y 450 ms). Dividiendo el tiempo de resolución promedio entre los nodos promedio, Gecode gasta unos 3,8~$\mu$s por nodo y Chuffed unos 56,6~$\mu$s, es decir, unas 15 veces más.
+
+Con solo tres semillas por valor, la curva no es limpia. Con $N = 500$, Gecode tardó entre 150 y 886 ms según la instancia, y el promedio con $N = 50$ (13,0 ms) resulta mayor que con $N = 100$ (6,8 ms) por una sola instancia lenta. Los promedios deben leerse con esa cautela.
+
+La inequidad crece en proporción a $N$: en los promedios, para $N \geq 50$ es de entre $0{,}41\,N$ y $0{,}48\,N$ (en instancias individuales, de $0{,}20\,N$ a $0{,}60\,N$).
+
+\subsection{Efecto de la disposición de las ciudades}
+Con $N = 20$ y $M = 20$, la disposición cambia sobre todo dónde queda el concierto (Tabla~\ref{tab:nat}).
+
+\begin{table*}[!t]
+\centering
+\caption{Serie de naturaleza ($N = 20$, $M = 20$). Promedio de tres semillas. La fila al azar es la instancia $M = 20$ de la serie de $M$}
+\label{tab:nat}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{|p{3.6cm}|r|r|p{7.6cm}|r|}
+\hline
+\textbf{Disposición} & \textbf{Inequidad} & \textbf{Suma} & \textbf{Dónde queda el concierto} & \textbf{Nodos Gecode} \\
+\hline
+Al azar (referencia) & 12,0 & 217,7 & Cerca del centro: $x$ entre 8 y 9, $y$ entre 9 y 12 & 568 \\
+\hline
+Agrupadas en una esquina & 4,3 & 57,0 & Dentro del grupo: $x$ entre 1 y 3, $y$ entre 0 y 2 & 50 \\
+\hline
+En una fila & 9,7 & 117,3 & Junto al centro de la fila: $x$ entre 9 y 10, $y$ entre 9 y 11 & 49 \\
+\hline
+Dos grupos & 4,7 & 349,0 & En otra esquina: (18,2) o (1,18) & 148 \\
+\hline
+Grupo y ciudad lejana & 5,3 & 342,3 & También en otra esquina: (17,3), (18,2) o (2,18) & 127 \\
+\hline
+\end{tabular}
+\end{table*}
+
+\textit{Agrupadas:} el concierto no se aleja del grupo, queda dentro de él y con distancias cortas (suma 57).
+
+\textit{En una fila:} la inequidad se queda cerca de 10 porque las ciudades se reparten a lo largo de toda la fila, de modo que hay unas muy cerca del centro y otras a 10 km o más. El solver demostró que no existe un punto que la reduzca más.
+
+\textit{Dos grupos:} el concierto no queda en el centro del Valle, sino en una esquina de la otra diagonal, a la misma distancia de los dos grupos. En la instancia \texttt{dosgrupos\_s1}, el centro (10,10) tiene inequidad 8 y suma 316, y el punto elegido, (18,2), tiene inequidad 5 y suma 342. Como el modelo da prioridad a la menor inequidad, prefiere el segundo aunque sume más.
+
+\textit{Grupo y ciudad lejana:} con 19 ciudades en el mismo tipo de grupo que en la disposición agrupada, una sola ciudad en la esquina opuesta cambia el resultado. El concierto pasa de quedar dentro del grupo (suma 57) a quedar lejos de casi todas (suma 342, unos 17 km por ciudad en promedio; en \texttt{lejana\_s1}, entre 14 y 20 km de todas). El modelo sacrifica la cercanía de 19 ciudades para no desfavorecer a la ciudad solitaria. Las sumas comparadas son de instancias distintas.
+
+\textit{Esfuerzo de búsqueda:} Gecode necesitó entre 49 y 148 nodos con las cuatro disposiciones y 568 con la disposición al azar. Chuffed necesitó menos nodos en tres de ellas (entre 286 y 394 frente a 787), pero no en las agrupadas (794). Una posible razón es que las disposiciones concentradas dan un valor objetivo menor, lo que ayuda a descartar posiciones antes; no se probó.
+
+\subsection{Empates}
+El óptimo no siempre es único. En 12 de las 53 instancias con solución, 23\,\%, los solvers devolvieron puntos distintos con el mismo valor objetivo.
+
+En el ejemplo del enunciado, (1,7) y (1,8) tienen ambos inequidad 3 y suma 10, y los dos solvers eligieron (1,7).
+
+Con dos ciudades en esquinas opuestas, los 11 puntos de la diagonal que une las otras dos esquinas tienen inequidad 0 y suma 20. Los solvers devolvieron (10,0) y (0,10).
+
+El punto devuelto depende del solver, y no es un error: el criterio no define un desempate. Una mejora posible es agregar un tercer criterio, por ejemplo escoger el punto con menor coordenada.
+
+\subsection{Casos límite}
+La Tabla~\ref{tab:limite} reúne los resultados de los casos especiales.
+
+\begin{table*}[!t]
+\centering
+\caption{Resultados de los casos especiales}
+\label{tab:limite}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{|p{4.6cm}|p{4.0cm}|p{8.2cm}|}
+\hline
+\textbf{Caso} & \textbf{Resultado} & \textbf{Lectura} \\
+\hline
+Una ciudad en el centro ($N = 10$) & Inequidad 0, suma 1 & La ciudad misma está prohibida y el óptimo es cualquiera de sus 4 vecinos. Los solvers devolvieron (5,4) y (6,5) \\
+\hline
+Una ciudad en la esquina (0,0) & Inequidad 0, suma 1 & Solo tiene 2 vecinos válidos, (1,0) y (0,1). Ambos solvers devolvieron (1,0) \\
+\hline
+Dos ciudades en esquinas opuestas & Inequidad 0, suma 20 & 11 puntos empatan \\
+\hline
+Cuadrícula llena ($N = 1$, 4 ciudades) & Sin solución & Las 4 posiciones están ocupadas \\
+\hline
+Casi llena ($N = 5$, 35 ciudades) & (5,4); inequidad 8, suma 156 & Solo queda una posición libre, así que el resultado es forzado \\
+\hline
+$N = 0$, una ciudad & Sin solución & Hay una sola posición y está ocupada \\
+\hline
+Ejemplo del enunciado & (1,7); inequidad 3, suma 10 & Mismo valor que (1,8), calculado a mano; ambos empatan \\
+\hline
+\end{tabular}
+\end{table*}
+
+\subsection{Comparación de solvers}
+Gecode fue más rápido que Chuffed con todos los valores de $M$ y con $N$ hasta 200, y con $N = 500$ quedaron parejos. Ambos obtuvieron el mismo valor objetivo en las 53 instancias con solución, lo que respalda la corrección del modelo y de los datos generados.
+
+\subsection{Limitaciones}
+\begin{itemize}
+  \item Se usaron tres semillas por configuración. Son instancias distintas, no repeticiones de la misma, y la variabilidad entre ellas (por ejemplo, de 150 a 886 ms en Gecode con $N = 500$) hace que las tendencias sean aproximadas.
+  \item Cada instancia se ejecutó una vez por solver, en un solo computador, y varios tiempos de resolución son de milisegundos, cercanos a la resolución de la medición.
+  \item La serie de naturaleza usa valores fijos ($N = 20$, $M = 20$, $L = 5$) y no explora otros.
+  \item Se usó la configuración por defecto de cada solver.
+\end{itemize}
+
+
+\section{Conclusiones}
+% Párrafo de conclusiones sobre el modelado (para integrar en la sección de Conclusiones)
+La principal dificultad del modelado fue definir qué debía optimizarse.
+La condición de no favorecer a ninguna ciudad no podía plantearse como
+una restricción, porque en la mayoría de los casos no existe un punto
+equidistante de todas las ciudades; por ello se transformó en un objetivo:
+minimizar la inequidad entre la ciudad más lejana y la más cercana.
+Asimismo, se comprobó que combinar varios criterios en una sola función
+objetivo exige establecer una prioridad explícita entre ellos. El
+multiplicador $W = 2NM + 1$ garantiza que un punto con menor inequidad
+sea preferido aunque su suma de distancias sea mayor, de modo que la
+cercanía solo actúe como criterio de desempate. Finalmente, el paso del
+modelo matemático al lenguaje MiniZinc evidenció que una misma
+formulación puede expresarse de formas distintas: elementos que en papel
+se definen mediante restricciones, como la mayor y la menor distancia, se
+expresan en MiniZinc con funciones propias del lenguaje, y fue necesario
+declarar explícitamente los tipos, dominios y la salida del modelo.
+
+% Párrafo de conclusiones sobre la entrada y la robustez
+El diseño del lector de la entrada mostró que validar los datos antes de
+generar el modelo evita errores que serían difíciles de detectar dentro de
+MiniZinc, como un nombre con comillas que dejaría el código generado
+inválido. También permitió distinguir dos situaciones diferentes: las
+entradas con errores de formato, que se rechazan con un mensaje que indica
+la línea y la causa, y las entradas con formato correcto que no tienen
+solución, que se aceptan y son resueltas, o declaradas insolubles, por
+MiniZinc. Los casos de prueba, que incluyen entradas válidas, inválidas y
+sin solución, permitieron comprobar que la aplicación responde de forma
+controlada ante cada una de estas situaciones.
+
+% Párrafo de conclusiones sobre las pruebas del modelo
+
+Además el modelo es correcto y eficiente en el rango probado. Las 106 ejecuciones 
+con solución terminaron con óptimo demostrado, la más lenta con 0,89 s de 
+resolución y 1,26 s en total, y Gecode y Chuffed coinciden en el valor objetivo en 
+las 53 instancias con solución. También se comportó como se esperaba en los casos 
+límite: evitó las posiciones ocupadas y detectó que no hay solución cuando todas 
+las posiciones están tomadas.
+
+El tamaño de la entrada pesa de forma distinta según el parámetro. El tiempo 
+de resolución crece casi en proporción a $M$, porque cada decisión del solver 
+implica actualizar $M$ distancias, y crece más que proporcionalmente con $N$, 
+pero mucho menos que $N^2$, porque el solver descarta posiciones sin revisarlas todas. 
+Con $N$ hasta 500 y $M$ hasta 160, el tamaño no fue un obstáculo, y en la 
+mayoría de las instancias preparar el modelo costó más que resolverlo.
+
+El criterio de equidad cumple lo que promete, pero tiene un costo. Da 
+prioridad a la menor diferencia entre la ciudad más lejana y la más cercana, 
+y usa la suma de distancias como desempate. Con ciudades repartidas por todo 
+el Valle el concierto converge al centro, y con ciudades agrupadas se queda 
+dentro del grupo. Pero cuando la geometría es asimétrica, la igualdad se paga 
+en cercanía: con dos grupos o con una ciudad lejana el concierto queda en una 
+esquina, con una suma de unos 342 a 349 frente a 57 en las agrupadas. En la 
+instancia \texttt{dosgrupos\_s1}, el centro tenía menor suma (316 frente a 342) 
+pero mayor inequidad (8 frente a 5), y el modelo eligió la menor inequidad. Es la 
+tensión entre ``cerca'' y ``no favorecer'' que plantea el enunciado: ningún criterio 
+la elimina, y el nuestro la resuelve a favor de la equidad.
+
+El óptimo no siempre es único: en 12 de las 53 instancias con solución los solvers 
+devolvieron puntos distintos con el mismo valor objetivo, y el punto que se obtiene 
+depende del solver.
+
+\begin{thebibliography}{1}
+
+\bibitem{tkinter}
+Python Software Foundation, ``tkinter --- Python interface to Tcl/Tk,''
+\textit{Python 3 Documentation}. [Online]. Available:
+\url{https://docs.python.org/3/library/tkinter.html}
+
+\bibitem{minizinc}
+N.~Nethercote, P.~J. Stuckey, R.~Becket, S.~Brand, G.~J. Duck, and G.~Tack,
+``MiniZinc: Towards a standard CP modelling language,'' in
+\textit{Principles and Practice of Constraint Programming -- CP 2007},
+Lecture Notes in Computer Science, vol.~4741. Berlin, Germany: Springer,
+2007, pp. 529--543.
+
+
+\end{thebibliography}
+
+\end{document}
+
