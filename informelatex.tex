@@ -1,8 +1,12 @@
 \documentclass[conference]{IEEEtran}
+\usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
 \usepackage[spanish]{babel}
 \usepackage{amsmath, amssymb} % Ecuaciones del modelo formal
 \usepackage{graphicx}
+\usepackage{url}          
+\usepackage{array}        
+\addto\captionsspanish{\renewcommand{\tablename}{Tabla}}
 
 \begin{document}
 
@@ -22,8 +26,21 @@ Universidad del Valle, Tuluá, Valle del Cauca \\
 \maketitle
 
 \begin{abstract}
-Aquí va el resumen del proyecto (lo redacta la Persona B).
+Este trabajo aborda la ubicación de un concierto en el Valle del Cauca,
+representado como un mapa cuadrado con ciudades en coordenadas enteras, de
+modo que el evento no se realice dentro de una ciudad ni favorezca a
+ninguna. El problema se formula como un problema de optimización entera que
+minimiza la inequidad, medida como la diferencia entre la distancia
+Manhattan a la ciudad más lejana y a la más cercana, y que usa la suma de
+distancias como criterio de desempate mediante un multiplicador de
+prioridad. Se desarrolló una aplicación en Python con interfaz gráfica que
+lee y valida la entrada, y genera automáticamente el modelo en MiniZinc,
+donde se obtiene la ubicación óptima del concierto. La aplicación se evaluó
+con un conjunto de casos de prueba válidos e inválidos que incluyen
+ciudades dispersas, agrupadas, alineadas y en esquinas, empates, entradas
+sin solución y errores de formato.
 \end{abstract}
+
 
 \begin{IEEEkeywords}
 optimización, programación entera, MiniZinc, distancia Manhattan, equidad
@@ -66,7 +83,7 @@ las pruebas realizadas, el análisis de sus resultados y las conclusiones.
 \subsection{Parámetros}
 Los datos que se conocen antes de resolver el problema son:
 \begin{itemize}
-  \item $N \in \mathbb{Z}^{+}$: tamaño del mapa, que representa al Valle
+  \item $N \in \mathbb{Z}_{\geq 0}$: tamaño del mapa, que representa al Valle
   del Cauca como un cuadrado de $N \times N$ kilómetros.
   \item $M \in \mathbb{Z}^{+}$: número de ciudades.
   \item $C = \{1, \dots, M\}$: conjunto de ciudades.
@@ -212,7 +229,190 @@ código se genera normalmente, pero MiniZinc informa que el problema no
 tiene solución, ya que no existe ningún punto disponible para el
 concierto.
 
+\subsection{Lectura y validación de la entrada}
+La entrada se escribe como texto plano con un dato por línea. La primera
+línea contiene el tamaño $N$ del mapa, la segunda el número de ciudades $M$
+y las $M$ líneas siguientes describen cada ciudad con tres datos separados
+por espacios: el nombre, la coordenada $X$ y la coordenada $Y$. Un lector
+(\textit{parser}) convierte este texto en los datos que recibe el
+generador: el valor de $N$ y una lista de tripletas (nombre, $x$, $y$). Este
+formato es el acordado entre el lector y el generador, y el mapa se
+considera formado por los enteros de $0$ a $N$ en cada eje.
 
+Antes de entregar los datos, el lector verifica las siguientes condiciones:
+\begin{itemize}
+  \item $N$ debe ser un entero no negativo.
+  \item $M$ debe ser un entero mayor o igual a uno.
+  \item La cantidad de líneas de ciudades debe coincidir con $M$.
+  \item Cada línea de ciudad debe tener exactamente tres datos.
+  \item Las coordenadas $x$ e $y$ deben ser enteras y estar entre $0$ y $N$.
+  \item Los nombres no pueden repetirse.
+  \item Los nombres no pueden contener comillas ni barras invertidas,
+  porque el nombre se escribe entre comillas en el código MiniZinc y estos
+  caracteres harían que el modelo generado fuera inválido.
+\end{itemize}
+Cuando alguna condición falla, el lector detiene la lectura y lanza un
+error cuyo mensaje indica el número de línea y la causa, de modo que el
+usuario sepa qué corregir. El lector solo revisa el formato de la entrada:
+no comprueba si el problema tiene solución. Por eso una entrada con
+formato correcto cuyas ciudades ocupan todos los puntos del mapa es aceptada
+y es MiniZinc quien informa que no hay solución. Tampoco se rechazan dos
+ciudades con nombres distintos y las mismas coordenadas.
+
+\begin{table*}[!t]
+\centering
+\caption{Casos de prueba válidos}
+\label{tab:validos}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{|p{2.0cm}|c|c|p{2.2cm}|p{5.2cm}|p{5.2cm}|}
+\hline
+\textbf{Nombre} & \textbf{$N$} & \textbf{$M$} & \textbf{Tipo de entrada} &
+\textbf{Qué se quiere verificar} & \textbf{Entrada concreta} \\
+\hline
+Caso base & 12 & 5 & Ciudades dispersas &
+Caso general. El óptimo obtenido en MiniZinc es el punto $(5,1)$, con
+inequidad 2. &
+\texttt{12 / 5 / Palmira 2 3 / Cali 10 2 / Buga 11 0 / Tulua 0 3 / RioFrio 1 2} \\
+\hline
+Esquinas & 12 & 2 & Esquinas opuestas &
+Que el concierto quede a la misma distancia de ambas ciudades (inequidad 0).
+Hay empates: todos los puntos con $x_1 + x_2 = 12$. &
+\texttt{12 / 2 / A 0 0 / B 12 12} \\
+\hline
+Una ciudad & 12 & 1 & Ciudad única &
+Con una sola ciudad la inequidad es 0 y el concierto queda a distancia 1
+de ella (por ejemplo, en $(6,5)$, con valor objetivo 1). Hay varios
+puntos empatados: los cuatro vecinos directos de la ciudad. &
+\texttt{12 / 1 / A 6 6} \\
+\hline
+Alineadas & 12 & 3 & Ciudades alineadas &
+Comportamiento del modelo cuando todas las ciudades están en una misma
+fila. El óptimo obtenido en MiniZinc es $(5,6)$, con inequidad 4: la
+ciudad central queda a 1 km y las de los extremos a 3 y 5 km. Por
+simetría, $(7,6)$ también es óptimo. &
+\texttt{12 / 3 / A 2 6 / B 6 6 / C 10 6} \\
+\hline
+Agrupadas & 12 & 4 & Ciudades agrupadas &
+Ciudades juntas en el centro del mapa. El óptimo obtenido en MiniZinc es
+$(6,7)$, con inequidad 2: el concierto queda fuera de las ciudades, a 1 km
+de la más cercana. Hay otros puntos empatados, como $(7,6)$. &
+\texttt{12 / 4 / A 5 5 / B 5 6 / C 6 5 / D 6 6} \\
+\hline
+Sin solución & 0 & 1 & Sin solución &
+El lector acepta la entrada, pero el único punto del mapa, $(0,0)$, es la
+ciudad. MiniZinc informa que el modelo no tiene solución
+(\texttt{UNSATISFIABLE}). &
+\texttt{0 / 1 / A 0 0} \\
+\hline
+Cuadrícula llena & 1 & 4 & Sin solución &
+Las cuatro posiciones del mapa están ocupadas por ciudades. MiniZinc
+informa que el modelo no tiene solución (\texttt{UNSATISFIABLE}). &
+\texttt{1 / 4 / A 0 0 / B 0 1 / C 1 0 / D 1 1} \\
+\hline
+\end{tabular}
+\end{table*}
+
+\begin{table*}[!t]
+\centering
+\caption{Casos de prueba inválidos}
+\label{tab:invalidos}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{|p{3.7cm}|c|c|p{4.8cm}|p{5.4cm}|}
+\hline
+\textbf{Nombre} & \textbf{$N$} & \textbf{$M$} &
+\textbf{Entrada concreta} & \textbf{Mensaje de error esperado} \\
+\hline
+$M$ no coincide & 12 & 5 &
+\texttt{12 / 5 / Palmira 2 3} &
+Se esperaban 5 ciudades pero hay 1. \\
+\hline
+Coordenada no entera & 12 & 1 &
+\texttt{12 / 1 / Palmira 2.5 3} &
+Línea 3: $x$ debe ser un entero. \\
+\hline
+Coordenada fuera de rango & 12 & 1 &
+\texttt{12 / 1 / Palmira 13 3} &
+Línea 3: $x$ debe estar entre 0 y 12. \\
+\hline
+Línea mal formada & 12 & 1 &
+\texttt{12 / 1 / Palmira 2} &
+Línea 3: se esperaban 3 datos (nombre $x$ $y$). \\
+\hline
+Nombre repetido & 12 & 2 &
+\texttt{12 / 2 / Cali 1 1 / Cali 2 2} &
+Línea 4: el nombre de la ciudad `Cali' ya ha sido usado. \\
+\hline
+Nombre con comillas & 12 & 1 &
+\texttt{12 / 1 / \textquotedbl{}Cali\textquotedbl{} 1 1} &
+Línea 3: el nombre no puede tener comillas ni barras invertidas. \\
+\hline
+Nombre con barra invertida & 12 & 1 &
+\texttt{12 / 1 / Cali\textbackslash{} 1 1} &
+Línea 3: el nombre no puede tener comillas ni barras invertidas. \\
+\hline
+\end{tabular}
+\end{table*}
+
+
+\subsection{Interfaz gráfica}
+La interfaz se construyó con la biblioteca \textit{tkinter} de Python
+\cite{tkinter} y se muestra en la Figura~\ref{fig:gui}. Contiene los
+siguientes elementos:
+\begin{itemize}
+  \item Un área de texto donde el usuario escribe o pega la entrada.
+  \item Dos campos numéricos ($N$ y $M$) y un botón \textit{Generar
+  ejemplo aleatorio}, que escribe en el área de texto una entrada con $M$
+  ciudades, de nombres $C1, \dots, CM$, ubicadas al azar en puntos
+  distintos del mapa. Si $M$ es mayor que el número de puntos del mapa,
+  $(N+1)^2$, la interfaz muestra un mensaje de error.
+  \item Un botón \textit{Solucionar}.
+  \item Una línea de mensajes donde se muestran los errores en color rojo
+  y la confirmación de copiado en color verde.
+  \item Una tabla con las ciudades leídas (nombre, $x$ e $y$).
+  \item Un campo de texto con el código MiniZinc generado.
+  \item Un botón \textit{Copiar código}, que envía el código al
+  portapapeles para pegarlo en MiniZinc.
+\end{itemize}
+Al pulsar \textit{Solucionar}, la interfaz limpia el mensaje, la tabla y el
+código anteriores, lee el texto de entrada y se lo entrega al lector. Si
+este detecta un error, la interfaz muestra el mensaje y no llena la tabla ni
+el código. Si la entrada es correcta, llena la tabla con las ciudades leídas
+y muestra el código que produce el generador. La interfaz no ejecuta
+MiniZinc: su función es preparar el modelo para que el usuario lo resuelva
+en esa herramienta.
+
+El botón \textit{Copiar código} solo funciona después de resolver una
+entrada: si el campo de código está vacío, la interfaz muestra un aviso
+pidiendo pulsar primero \textit{Solucionar}. Por su parte, el botón
+\textit{Generar ejemplo aleatorio} solo llena el área de texto; la entrada
+generada pasa después por el mismo lector y las mismas validaciones que
+cualquier entrada escrita a mano.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{gui.png}
+  \caption{Interfaz gráfica con la entrada del caso base, la tabla de
+  ciudades leídas y el código MiniZinc generado.}
+  \label{fig:gui}
+\end{figure}
+
+\section{Descripción de las pruebas}
+Para evaluar la aplicación se diseñaron catorce casos de prueba, divididos
+en dos grupos. El primero reúne siete entradas válidas (Tabla~\ref{tab:validos}),
+que se llevan a MiniZinc \cite{minizinc} para obtener la ubicación del
+concierto y que cubren distintas disposiciones de las ciudades: dispersas,
+en esquinas, agrupadas, alineadas, una sola ciudad y dos entradas sin
+solución. El segundo grupo reúne siete entradas inválidas
+(Tabla~\ref{tab:invalidos}), que se usan para comprobar que el lector de la
+entrada detecta cada error y muestra el mensaje esperado. En las tablas, el
+símbolo ``/'' representa un salto de línea de la entrada.
+
+
+\section{Conclusiones}
 % Párrafo de conclusiones sobre el modelado (para integrar en la sección de Conclusiones)
 La principal dificultad del modelado fue definir qué debía optimizarse.
 La condición de no favorecer a ninguna ciudad no podía plantearse como
@@ -230,6 +430,34 @@ se definen mediante restricciones, como la mayor y la menor distancia, se
 expresan en MiniZinc con funciones propias del lenguaje, y fue necesario
 declarar explícitamente los tipos, dominios y la salida del modelo.
 
+% Párrafo de conclusiones sobre la entrada y la robustez
+El diseño del lector de la entrada mostró que validar los datos antes de
+generar el modelo evita errores que serían difíciles de detectar dentro de
+MiniZinc, como un nombre con comillas que dejaría el código generado
+inválido. También permitió distinguir dos situaciones diferentes: las
+entradas con errores de formato, que se rechazan con un mensaje que indica
+la línea y la causa, y las entradas con formato correcto que no tienen
+solución, que se aceptan y son resueltas, o declaradas insolubles, por
+MiniZinc. Los casos de prueba, que incluyen entradas válidas, inválidas y
+sin solución, permitieron comprobar que la aplicación responde de forma
+controlada ante cada una de estas situaciones.
+
+\begin{thebibliography}{1}
+
+\bibitem{tkinter}
+Python Software Foundation, ``tkinter --- Python interface to Tcl/Tk,''
+\textit{Python 3 Documentation}. [Online]. Available:
+\url{https://docs.python.org/3/library/tkinter.html}
+
+\bibitem{minizinc}
+N.~Nethercote, P.~J. Stuckey, R.~Becket, S.~Brand, G.~J. Duck, and G.~Tack,
+``MiniZinc: Towards a standard CP modelling language,'' in
+\textit{Principles and Practice of Constraint Programming -- CP 2007},
+Lecture Notes in Computer Science, vol.~4741. Berlin, Germany: Springer,
+2007, pp. 529--543.
+
+
+\end{thebibliography}
 
 \end{document}
 

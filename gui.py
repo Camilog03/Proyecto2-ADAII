@@ -86,8 +86,11 @@ class App:
     def generar_ejemplo(self):
         self.mensaje.config(text="", fg="red")
         try:
-            N = int(self.campo_n.get())
-            M = int(self.campo_m.get())
+            try:
+                N = int(self.campo_n.get())
+                M = int(self.campo_m.get())
+            except ValueError:
+                raise ValueError("N y M deben ser números enteros.")
             if N < 0 or M < 1:
                 raise ValueError("N debe ser al menos 0 y M al menos 1.")
             texto = al_azar(N, M, random.randint(1, 10000))
